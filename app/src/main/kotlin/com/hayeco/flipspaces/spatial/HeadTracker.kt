@@ -977,8 +977,10 @@ object HeadTracker {
      * Unreleased (XBX A01+ on a Beam Pro): forgotten when XREAL glasses leave USB. Android gives a replugged pair the same
      * device name (/dev/bus/usb/002/002 both times), so 1.6.97 never asked again after a plug-in, although its status said
      * to replug to see the prompt again; on a Beam Pro the system holds the glasses, so no plug-in prompt comes either.
+     * Unreleased (the same pair): asked again when the prompt was covered before it could be answered
+     * ([com.hayeco.flipspaces.core.hands.HeadUsbAsk]). Locked on itself.
      */
-    @Volatile private var askedUsbFor: String? = null
+    private val usbAsk = com.hayeco.flipspaces.core.hands.HeadUsbAsk()
 
     // ---- 1.2.10 (Discussion #24, second report): the experimental VITURE reader's USB life ----
 
@@ -1086,7 +1088,7 @@ object HeadTracker {
             val device = androidx.core.content.IntentCompat.getParcelableExtra(intent, android.hardware.usb.UsbManager.EXTRA_DEVICE, android.hardware.usb.UsbDevice::class.java) ?: return
             // 1.4.7: XREAL glasses leaving USB are a real unplug, so the next plug-in asks for 3D again (GlassesDisplayControl).
             if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED && com.hayeco.flipspaces.core.hands.GlassesUsb.isXreal(device.vendorId)) {
-                askedUsbFor = null
+                synchronized(usbAsk) { usbAsk.unplugged() }
                 GlassesDisplayControl.usbUnplugged(device.productName ?: "XREAL glasses")
                 return
             }
@@ -1133,9 +1135,10 @@ object HeadTracker {
         val print = GlassesNetwork.scan(context).fingerprint
         if (!AirImuLink.manager(context).hasPermission(device)) {
             report(HeadTrackingStatus.UsbPermission(name))
-            if (askedUsbFor != device.deviceName) {
-                askedUsbFor = device.deviceName
-                Log.i(TAG, "head tracking: $name found on USB without access to it; asking Android (its USB prompt)")
+            val padInFront = com.hayeco.flipspaces.pointer.PointerSetupNeed.trackpadInFront
+            val ask = synchronized(usbAsk) { if (usbAsk.due(device.deviceName, padInFront, SystemClock.uptimeMillis())) usbAsk.asks else 0 }
+            if (ask > 0) {
+                Log.i(TAG, "head tracking: $name found on USB without access to it; asking Android (its USB prompt, time $ask of ${com.hayeco.flipspaces.core.hands.HeadUsbAsk.MAX_ASKS} this plug-in)")
                 runCatching { com.hayeco.flipspaces.hands.GlassesUsbAccess.requestPermission(context, device) }
                     .onFailure { Log.w(TAG, "head tracking: the USB prompt for $name failed: ${it.javaClass.simpleName}: ${it.message}") }
             }
