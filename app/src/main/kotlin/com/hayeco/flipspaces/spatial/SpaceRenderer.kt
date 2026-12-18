@@ -1366,6 +1366,7 @@ class SpaceRenderer(private val context: Context) : GLSurfaceView.Renderer {
             launcherRecentreSeen = nowMs
         } else if (launcherRecentre && ((launcherRecentreSeen in 0 until nowMs) || nowMs - launcherRecentreAtMs >= 300L)) {
             launcherRecentre = false
+            pointer.headRecentred()
             if (xr.isOpen) {
                 val (yaw, pitch) = gaze()
                 xr.placeInFront(yaw, pitch)

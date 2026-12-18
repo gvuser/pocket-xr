@@ -1861,6 +1861,18 @@ class SpatialPointer(var frustum: ViewFrustum, settings: PointerSettings = Point
         }
     }
 
+    /**
+     * Unreleased: the head's recentre is applied a moment after the press (1.6.33), so on Spatial Mouse the dot was put in
+     * front of the head of before it, and then sat as far off the middle as the head had been tilted: pressed while looking
+     * 21 degrees down, at the bottom of the view. Called once the head is in its new frame: the phone's next aim is in
+     * front of it.
+     */
+    fun headRecentred() {
+        if (!phoneAims) return
+        mouseRef = null
+        mouseRefFromPointer = false
+    }
+
     /** Spatial Mouse: the phone's turn since the last recentre, from where the head looked then, is the ray in the room. */
     private fun mouseAim(s: PadSignal.Aim, head: Quat, layout: SpaceLayout, out: MutableList<SpaceAction>) {
         if (!s.yawDeg.isFinite() || !s.pitchDeg.isFinite()) return

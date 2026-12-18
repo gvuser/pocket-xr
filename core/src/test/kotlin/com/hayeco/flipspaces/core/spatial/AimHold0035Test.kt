@@ -1,5 +1,6 @@
 package com.hayeco.flipspaces.core.spatial
 
+import com.hayeco.flipspaces.core.pointer.HomeEvent
 import com.hayeco.flipspaces.core.pointer.PadMode
 import com.hayeco.flipspaces.core.pointer.PadSignal
 import com.hayeco.flipspaces.core.pointer.Phase
@@ -84,6 +85,19 @@ class AimHold0035Test {
         val coast = (0 until 300).flatMap { p.tick() }.filterIsInstance<SpaceAction.Wheel>()
         assertTrue("momentum after the lift", coast.size > 5)
         assertEquals(Phase.END, coast.last().phase)
+    }
+
+    /** Unreleased: Recentre pressed with the head 23 degrees down; the head's new frame comes after the press. */
+    @Test fun theDotIsInTheMiddleOnceTheHeadIsRecentred() {
+        val p = SpatialPointer(frustum)
+        val down = Quat.fromYawPitch(0f, -23f)
+        p.handle(PadSignal.Mode(PadMode.SPATIAL_MOUSE), down, layout, pixels)
+        p.handle(PadSignal.Home(HomeEvent.LONG_PRESS), down, layout, pixels)
+        p.handle(PadSignal.Aim(10f, 5f), down, layout, pixels)
+        p.headRecentred()
+        p.send(PadSignal.Aim(10f, 5f)); p.tick()
+        assertEquals(0f, p.offsetPitch, 0.05f)
+        assertEquals(0f, p.offsetYaw, 0.05f)
     }
 
     @Test fun overEmptySpaceOneFingerDoesNotTurnTheView() {
