@@ -249,6 +249,13 @@ object PanelHost {
     }
 
     private val calls = Executors.newSingleThreadExecutor { Thread(it, "panel-host") }
+
+    /**
+     * Unreleased: the service's slow reads, which change nothing (a `dumpsys` takes 0.2 to 0.3 s on a Beam Pro, and Wide
+     * view's check runs one every 5 s a window). On [calls] every scroll and tap made meanwhile waited for them, and then
+     * came all at once.
+     */
+    private val reads = Executors.newSingleThreadExecutor { Thread(it, "panel-host-reads") }
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var host: IPanelHost? = null
 
@@ -761,7 +768,7 @@ object PanelHost {
 
     /** Packages with a FLAG_SECURE window on [displayId] (0.4.1); empty when none or unknown. */
     fun secure(displayId: Int, done: (List<String>) -> Unit) {
-        calls.execute {
+        reads.execute {
             val h = host ?: return@execute done(emptyList())
             done(runCatching { h.secureWindows(displayId)?.toList() ?: emptyList() }.getOrDefault(emptyList()))
         }
@@ -884,7 +891,7 @@ object PanelHost {
     /** 0.5.19: SurfaceFlinger's `--latency` table for the Space's layer (see IPanelHost.presentTimes). */
     fun presentTimes(done: (String) -> Unit) {
         val service = host
-        calls.execute {
+        reads.execute {
             val reply = service?.let { h ->
                 runCatching { h.presentTimes(SpaceActivity::class.java.name) }.getOrElse { "unknown: ${it.javaClass.simpleName}: ${it.message}" }
             } ?: "unknown: the panel service is not connected"
@@ -895,7 +902,7 @@ object PanelHost {
     /** 0.5.21 (Wide view): the display's part of `dumpsys activity activities` (see IPanelHost.appShape). */
     fun appShape(displayId: Int, done: (String) -> Unit) {
         val service = host
-        calls.execute {
+        reads.execute {
             val reply = service?.let { h ->
                 runCatching { h.appShape(displayId) }.getOrElse { "unknown: ${it.javaClass.simpleName}: ${it.message}" }
             } ?: "unknown: the panel service is not connected"
@@ -917,7 +924,7 @@ object PanelHost {
     /** 0.5.19: why [packageName]'s process last ended (see IPanelHost.exitReason). */
     fun exitReason(packageName: String, done: (String) -> Unit) {
         val service = host
-        calls.execute {
+        reads.execute {
             val reply = service?.let { h ->
                 runCatching { h.exitReason(packageName) }.getOrElse { "unknown: ${it.javaClass.simpleName}: ${it.message}" }
             } ?: "unknown: the panel service is not connected"
