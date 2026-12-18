@@ -14,7 +14,7 @@ set on the glasses themselves, and what to send when something is wrong.
 | XREAL One Pro+ (sold as the 1 Pro+) | Community tested, works | With the XREAL Eye, untested | Treated as a One Pro (the One's sensor axes). Retested after recenter learned to follow head tilt: works (Discussion #81). |
 | XREAL 1S | Community tested, works | With the XREAL Eye, untested | Treated as a One. Its view is not published, so the One's 50 degrees is used. |
 | XREAL Air, Air 2, Air 2 Ultra | Community tested, head tracking works | Air 2 Ultra: experimental, through its grey cameras, not yet seen working | The Air 2 Pro shares their head tracking and has no tester yet. |
-| XREAL XBX A01, A01+ | Recognised, untested on Android | No | Head tracking from their own USB interface, from a tester's Steam Deck logs. |
+| XREAL XBX A01, A01+ | A01+: community tested on a Beam Pro, head tracking works. A01: untested | No | Head tracking from their own USB interface, which streams only while the glasses hear a heartbeat. |
 | VITURE Beast | Community tested, works | Through its camera (0C45:6368), from 1.6.90, untried | Head tracking on by default since 1.2.12. |
 | VITURE Luma XR | Community tested, works | Only if it has a camera (the Luma Pro does), from 1.6.90, untried | Experimental VITURE head tracking on. See "VITURE glasses" below. |
 | VITURE Pro 2, Pro XR, other VITURE | Tried, fixes untested | Luma Pro, Luma Cyber and Luma Ultra through their camera (0C45:636B), from 1.6.90, untried; the Pro 2, Pro XR and plain Luma have no camera | Pro 2 head tracking on by default since 1.6.63; the Pro XR's roll fixed in 1.6.59. Others use the experimental reader, off by default. |

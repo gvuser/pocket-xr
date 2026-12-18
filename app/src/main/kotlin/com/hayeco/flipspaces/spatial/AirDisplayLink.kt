@@ -34,6 +34,12 @@ object AirDisplayLink {
         val device = AirImuLink.find(context) ?: throw IOException("no Air glasses plugged in")
         val manager = AirImuLink.manager(context)
         if (!manager.hasPermission(device)) throw IOException("no USB permission for ${AirImuLink.glassesName(device)}")
+        // Unreleased (XBX A01+ on a Beam Pro): those glasses have no interface 4; their MCU is interface 0, which head
+        // tracking holds for its heartbeat ([AirMcuHeartbeat]). Claiming it here would stop their IMU, and XRLinuxDriver
+        // lists them without side by side, so their mode is left alone.
+        if (com.hayeco.flipspaces.core.spatial.AirMcuHeartbeat.required(device.productId)) {
+            throw IOException("the display mode of the ${AirImuLink.glassesName(device)} is not switched from here: its MCU carries head tracking's heartbeat")
+        }
         val wanted = AirDisplayMode.controlInterface(device.productId)
         val intf = (0 until device.interfaceCount).map { device.getInterface(it) }
             .firstOrNull { it.id == wanted && it.interfaceClass == UsbConstants.USB_CLASS_HID && endpoint(it, UsbConstants.USB_DIR_IN) != null }

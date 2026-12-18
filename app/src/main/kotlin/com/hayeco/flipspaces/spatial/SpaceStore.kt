@@ -52,6 +52,16 @@ class SpaceStore(context: Context) {
         return usbProduct
     }
 
+    /**
+     * Unreleased (XBX A01+ on a Beam Pro, 18 Dec 2026): whether the glasses' axis layout is known, so the gravity check
+     * only ever brings it back ([com.hayeco.flipspaces.core.spatial.GravityAxes]). A tested model's is; so is the XBX A01's
+     * and A01+'s, which share the AIR model: worn upright, the A01+'s raw accelerometer read 0.00, 0.00, 1.00 g, the Air's
+     * own layout, steady across reconnects. Before this, two Space starts read gravity on another axis (why is not known) and
+     * the check saved "y down, z front" and then "y front, z up" for them.
+     */
+    val layoutKnown: Boolean
+        get() = model.layoutKnown || xrealUsbProduct()?.let(com.hayeco.flipspaces.core.spatial.AirMcuHeartbeat::required) == true
+
     /** 0.5.91: the Aura keeps its keys from 0.5.26; every other model has its own screen sizes. */
     private fun screenKey(sbs: Boolean): String = perModel(if (sbs) KEY_SCREEN_3D else KEY_SCREEN_2D)
 
@@ -125,7 +135,7 @@ class SpaceStore(context: Context) {
     var axisMap: AxisMap
         get() {
             // 1.6.20: a layout the gravity check picked for a tested model is not used: its own is known ([GravityAxes]).
-            if (model.layoutKnown && prefs.contains(perModel(KEY_AXES_GRAVITY))) return defaultAxes()
+            if (layoutKnown && prefs.contains(perModel(KEY_AXES_GRAVITY))) return defaultAxes()
             return prefs.getString(perModel(KEY_AXES), null)?.let { name -> AxisMap.entries.firstOrNull { it.name == name } } ?: defaultAxes()
         }
         set(value) = prefs.edit().putString(perModel(KEY_AXES), value.name).remove(perModel(KEY_AXES_GRAVITY)).apply()
@@ -149,7 +159,7 @@ class SpaceStore(context: Context) {
         val pick = prefs.getString(perModel(KEY_AXES), null)?.let { name -> AxisMap.entries.firstOrNull { it.name == name } }
         val own = defaultAxes()
         // 1.6.25: an untested model's pick too, when it only agrees with the model's own layout on which way is up
-        if (!model.layoutKnown && (pick == null || pick == own || !com.hayeco.flipspaces.core.spatial.GravityAxes.sameUp(pick, own))) return null
+        if (!layoutKnown && (pick == null || pick == own || !com.hayeco.flipspaces.core.spatial.GravityAxes.sameUp(pick, own))) return null
         fun back(v: com.hayeco.flipspaces.core.spatial.Vec3?) = com.hayeco.flipspaces.core.spatial.GravityAxes.carryBack(v, pick, own)
         val static = staticGyroBias
         val worn = wornGyroBias
@@ -208,7 +218,7 @@ class SpaceStore(context: Context) {
     fun axesFrom(): String {
         val gravity = prefs.getString(perModel(KEY_AXES_GRAVITY), null)
         return when {
-            gravity != null && model.layoutKnown -> "the ${model.label}'s default, known; an older gravity check's pick is not used: $gravity"
+            gravity != null && layoutKnown -> "the ${model.label}'s default, known; an older gravity check's pick is not used: $gravity"
             gravity != null -> "set by the gravity check: $gravity"
             prefs.contains(perModel(KEY_AXES)) -> "picked on the head tracking screen; the ${model.label}'s default is ${defaultAxes().label}"
             else -> "the ${model.label}'s default"

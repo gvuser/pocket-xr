@@ -84,7 +84,7 @@ This list only says what someone has actually seen working. Thanks to everyone w
 | RayNeo Air 4 Pro | A tester on a Galaxy Z Fold 6: the picture showed and head tracking ran, turned about 90 degrees. 1.6.50 sets its layout; not yet tried on the glasses. |
 | RayNeo Air 3S Pro | Gets the Air 4 Pro's layout (1.6.50). No tester yet. |
 | RayNeo GT | Zen's Afterglow on a Beam Pro: head tracking ran but swung and tilted. 1.6.30 and 1.6.31 fix its axes; not yet tried on a GT. |
-| XREAL XBX A01, A01+ | Recognised since 1.6.0, with head tracking read from their own USB interface, thanks to Pierre Zammit's Steam Deck logs. Not yet tried on these glasses with Pocket XR on Android. |
+| XREAL XBX A01, A01+ | Recognised since 1.6.0, with head tracking read from their own USB interface, thanks to Pierre Zammit's Steam Deck logs. Their sensor needs a heartbeat, which Pocket XR now sends: head tracking works on an A01+ with a Beam Pro. No A01 tester yet. |
 | XREAL Air 2 Pro | Same head tracking as the Air 2 since 1.1.12. No tester yet. |
 | Other glasses | Help wanted. Windows are drawn with plain fallbacks; head tracking works only if they send it the way a known model does. |
 
