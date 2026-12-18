@@ -89,6 +89,16 @@ class AirTracking101Test {
         assertEquals(-0.2f * 9.81f, r.accel.z, 1e-2f)
     }
 
+    /** Unreleased (XBX A01+ on a Beam Pro): the head temperature line said "1920.00 C"; the raw value is not deg C. */
+    @Test
+    fun theTemperatureIsInDegreesCelsius() {
+        val p = AirImuEncoder.report(1L, gyroDegS = Vec3(0f, 0f, 0f), accelG = Vec3(0f, 0f, 1f))
+        assertEquals(25f, AirImuProtocol.parse(p)!!.temperatureC, 0.01f)
+        // 0x0778 (1912), as the A01+ sent it.
+        p[2] = 0x78; p[3] = 0x07
+        assertEquals(39.43f, AirImuProtocol.parse(p)!!.temperatureC, 0.01f)
+    }
+
     /**
      * Issue 49 (an Air 2 user: "the horizon was somewhere in the floor", and Recentre "didn't level it"): the accelerometer
      * reached the fusion in g, so its start gate (9.81 within 2 m/s2) never passed on an Air and gravity was never used.

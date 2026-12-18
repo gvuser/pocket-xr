@@ -116,9 +116,17 @@ object AirImuProtocol {
             gyro = toHead(Vec3(gx, gy, gz)),
             accel = toHead(Vec3(ax, ay, az)),
             mag = Vec3.ZERO,
-            temperatureC = i16(packet, 0x02).toFloat(),
+            temperatureC = temperatureC(i16(packet, 0x02)),
         )
     }
+
+    /**
+     * Unreleased (XBX A01+ on a Beam Pro: the head temperature line said "1920.00 C"): the report's raw temperature in
+     * deg C, as XRLinuxDriver's imu_hid.c reads it (raw / 132.48 + 25). It went out raw before, although
+     * [ImuReport.temperatureC] and the gyro temperature table ([HeadFusion]) are in deg C. The A01+ read 39 to 46 C this
+     * way while worn.
+     */
+    fun temperatureC(raw: Int): Float = raw / 132.48f + 25f
 
     /** The sensor's axes (x left, y back, z up) in head axes (x right, y up, z back). */
     fun toHead(v: Vec3): Vec3 = Vec3(-v.x, v.z, v.y)
