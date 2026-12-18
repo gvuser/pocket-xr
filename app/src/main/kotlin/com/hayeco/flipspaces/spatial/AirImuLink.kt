@@ -8,6 +8,7 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
+import android.util.Log
 import com.hayeco.flipspaces.core.spatial.AirImuFramer
 import com.hayeco.flipspaces.core.spatial.AirImuProtocol
 import com.hayeco.flipspaces.core.spatial.AirMcuHeartbeat
@@ -24,8 +25,8 @@ import java.io.IOException
  * Needs the user's USB permission for the glasses (Android's prompt, or the plug-in prompt's OK).
  *
  * Unreleased (XBX A01+ on a Beam Pro): on the XBX A01 and A01+ the MCU's handshake and heartbeat ([AirMcuHeartbeat])
- * come first, on HID interface 0, and the heartbeat keeps going while the link is open; without them those glasses
- * answer the start command and never stream.
+ * come first, on HID interface 0, and the heartbeat keeps going after this link closes ([McuHeartbeat]); without them
+ * those glasses answer the start command and never stream.
  */
 class AirImuLink private constructor(
     private val manager: UsbManager,
@@ -68,7 +69,6 @@ class AirImuLink private constructor(
 
     override fun close() {
         runCatching { send(AirImuProtocol.streamCommand(on = false)) }
-        mcu?.let { m -> runCatching { m.stop() }; runCatching { connection.releaseInterface(m.intf) } }
         runCatching { connection.releaseInterface(intf) }
         runCatching { connection.close() }
     }
@@ -106,7 +106,7 @@ class AirImuLink private constructor(
             val link = AirImuLink(manager, device, connection, intf, input, readTimeoutMs)
             if (AirMcuHeartbeat.required(device.productId)) {
                 try {
-                    link.mcu = McuHeartbeat.open(device, connection)
+                    link.mcu = McuHeartbeat.ensure(context, device)
                 } catch (e: IOException) {
                     link.close()
                     throw e
@@ -144,10 +144,17 @@ class AirImuLink private constructor(
  * then a heartbeat every 100 ms on its own thread ([AirMcuHeartbeat]). Between heartbeats the thread reads the MCU's
  * answers and events, so they never pile up in the glasses (XRLinuxDriver leaves that to the Linux kernel, which reads
  * every HID interface by itself; Android's USB host API reads nothing unless asked).
+ *
+ * It has its own USB connection and outlives head tracking's: once the MCU is woken the heartbeat goes on until the
+ * glasses are unplugged or the user exits Pocket XR. Pocket XR for Steam Deck learned that from a tester's A01+
+ * (Pierre Zammit, 0.7.4): with the heartbeat stopped while the glasses stayed plugged in, the whole USB-C link, the
+ * display too, reset about every 10 minutes.
  */
 internal class McuHeartbeat private constructor(
+    private val manager: UsbManager,
+    private val device: UsbDevice,
     private val connection: UsbDeviceConnection,
-    val intf: UsbInterface,
+    private val intf: UsbInterface,
     private val out: UsbEndpoint,
     private val input: UsbEndpoint,
 ) {
@@ -161,6 +168,12 @@ internal class McuHeartbeat private constructor(
 
     @Volatile private var sent = 0
     @Volatile private var failed = 0
+    @Volatile private var failedInARow = 0
+
+    /** Beating, with the last heartbeat taken by the glasses. */
+    private val beating: Boolean get() = running && failedInARow == 0
+
+    private fun attached(): Boolean = runCatching { manager.deviceList.values.any { it.deviceName == device.deviceName } }.getOrDefault(false)
 
     fun line(): String = "MCU handshake on HID interface ${intf.id} (firmware ${firmware ?: "not read"}), " +
         "heartbeat every ${AirMcuHeartbeat.INTERVAL_MS} ms: $sent sent, $failed not taken"
@@ -217,8 +230,21 @@ internal class McuHeartbeat private constructor(
 
     private fun loop() {
         var next = SystemClock.uptimeMillis()
+        var why = "stopped"
         while (running) {
-            if (write(AirMcuHeartbeat.heartbeat(System.nanoTime()))) sent++ else failed++
+            if (write(AirMcuHeartbeat.heartbeat(System.nanoTime()))) {
+                sent++
+                failedInARow = 0
+            } else {
+                failed++
+                failedInARow++
+                // Only a failed write asks Android whether the glasses are still there.
+                val end = AirMcuHeartbeat.endAfterFailure(attached(), failedInARow)
+                if (end != null) {
+                    why = end
+                    running = false
+                }
+            }
             next += AirMcuHeartbeat.INTERVAL_MS
             val now = SystemClock.uptimeMillis()
             // Fell behind (a stall): keep the 100 ms from here rather than sending a burst.
@@ -229,18 +255,21 @@ internal class McuHeartbeat private constructor(
                 connection.bulkTransfer(input, buf, buf.size, left.toInt())
             }
         }
+        runCatching { connection.releaseInterface(intf) }
+        runCatching { connection.close() }
+        Log.i(TAG, "${line()}; ended: $why")
     }
 
     /**
-     * Ends the heartbeat and waits for its thread. The caller's interrupt is set aside for the wait and put back: the
+     * Ends the heartbeat and waits for its thread, which lets go of the glasses. The caller's interrupt is set aside for the wait and put back: the
      * tracker is stopped by interrupting its thread, and a join that took the interrupt left that thread reading on
      * beside the next one (seen on the A01+: two head-tracker threads on one pair of glasses).
      */
-    fun stop() {
+    private fun end() {
         running = false
         var interrupted = Thread.interrupted()
         try {
-            thread?.join(2 * AirMcuHeartbeat.INTERVAL_MS)
+            thread?.join(STOP_WAIT_MS)
         } catch (_: InterruptedException) {
             interrupted = true
         }
@@ -255,8 +284,46 @@ internal class McuHeartbeat private constructor(
         /** At most this many queued packets are read away before the handshake. */
         private const val DRAIN_MAX = 64
 
+        /** A write and a read in hand end within this. */
+        private const val STOP_WAIT_MS = AirMcuHeartbeat.ANSWER_TIMEOUT_MS + 2 * AirMcuHeartbeat.INTERVAL_MS
+
+        private const val TAG = "FlipSpaces/Head"
+
+        /** The one heartbeat of this process. Guarded by this companion. */
+        private var current: McuHeartbeat? = null
+
+        /**
+         * The heartbeat on [device]: the one already beating, or a new one after the handshake. Not for a tracker that was
+         * stopped meanwhile: Exit would leave a heartbeat behind.
+         */
+        @Synchronized
+        fun ensure(context: Context, device: UsbDevice): McuHeartbeat {
+            current?.let { if (it.beating && it.device.deviceName == device.deviceName) return it }
+            current?.end()
+            current = null
+            if (Thread.currentThread().isInterrupted) throw IOException("head tracking was stopped")
+            return open(AirImuLink.manager(context), device).also { current = it }
+        }
+
+        /** Ends the heartbeat, if one runs: Exit Pocket XR, or glasses that sent no motion with it (the next try wakes them afresh). */
+        @Synchronized
+        fun stop() {
+            current?.end()
+            current = null
+        }
+
+        private fun open(manager: UsbManager, device: UsbDevice): McuHeartbeat {
+            val connection = manager.openDevice(device) ?: throw IOException("Android would not open ${AirImuLink.glassesName(device)} for its MCU")
+            try {
+                return open(manager, device, connection)
+            } catch (e: IOException) {
+                runCatching { connection.close() }
+                throw e
+            }
+        }
+
         /** Claims the MCU's interface of [device] on [connection], runs the handshake and starts the heartbeat. */
-        fun open(device: UsbDevice, connection: UsbDeviceConnection): McuHeartbeat {
+        private fun open(manager: UsbManager, device: UsbDevice, connection: UsbDeviceConnection): McuHeartbeat {
             val wanted = AirMcuHeartbeat.MCU_INTERFACE
             val intf = (0 until device.interfaceCount).map { device.getInterface(it) }
                 .firstOrNull { it.id == wanted && it.interfaceClass == UsbConstants.USB_CLASS_HID }
@@ -264,7 +331,7 @@ internal class McuHeartbeat private constructor(
             val input = AirImuLink.inEndpoint(intf) ?: throw IOException("the MCU's HID interface $wanted has no interrupt IN endpoint")
             val out = AirImuLink.outEndpoint(intf) ?: throw IOException("the MCU's HID interface $wanted has no interrupt OUT endpoint")
             if (!connection.claimInterface(intf, true)) throw IOException("could not claim the MCU's HID interface $wanted (another app may hold it)")
-            val mcu = McuHeartbeat(connection, intf, out, input)
+            val mcu = McuHeartbeat(manager, device, connection, intf, out, input)
             try {
                 mcu.handshake()
             } catch (e: IOException) {

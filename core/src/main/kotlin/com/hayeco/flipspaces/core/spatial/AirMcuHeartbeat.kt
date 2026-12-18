@@ -47,12 +47,25 @@ object AirMcuHeartbeat {
     /** Two heartbeats are sent and answered before the steady heartbeat starts. */
     const val ANSWERED_HEARTBEATS = 2
 
+    /** This many heartbeats in a row not taken end the heartbeat: the glasses' MCU hung, or they were replugged. */
+    const val FAILED_MAX = 5
+
     private const val LENGTH_OVER_PAYLOAD = 17
     private const val PAYLOAD_AT = 22
 
     /** Whether glasses with USB [productId] need the handshake and heartbeat: the XBX A01 and A01+. */
     fun required(productId: Int): Boolean =
         productId == AirImuProtocol.PID_XBX_A01 || productId == AirImuProtocol.PID_XBX_A01_PLUS
+
+    /**
+     * After a heartbeat the glasses did not take, the [failedInARow]th: why the heartbeat ends, or null to go on. One that
+     * failed alone does not end it, as stopping it with the glasses plugged in is what made a tester's A01+ reset its link.
+     */
+    fun endAfterFailure(attached: Boolean, failedInARow: Int): String? = when {
+        !attached -> "the glasses were unplugged"
+        failedInARow >= FAILED_MAX -> "the glasses did not take $failedInARow heartbeats in a row"
+        else -> null
+    }
 
     /** The handshake, in order: six setup commands, then the SDK version, the gate for the IMU stream. */
     fun handshake(): List<ByteArray> {

@@ -401,6 +401,9 @@ object HeadTracker {
         users = 0
         graceHandler.removeCallbacks(stopAfterGrace)
         stop()
+        // Unreleased: the XBX A01's heartbeat outlives head tracking ([McuHeartbeat]), but not Pocket XR. On its own thread:
+        // it can wait for a handshake in hand, too long for the main one.
+        Thread({ McuHeartbeat.stop() }, "PocketXR-MCU-stop").start()
     }
 
     @Synchronized
@@ -1165,7 +1168,8 @@ object HeadTracker {
         }
         Log.i(TAG, "head tracking stream over ${link.label} ended after ${(SystemClock.elapsedRealtime() - opened) / 1000.0} s: ${_status.value.summary}; ${link.timestampLine}" + (link.mcuLine?.let { "; $it" } ?: ""))
         if (Thread.currentThread().isInterrupted) return false
-        if (streamed) backoff.reset()
+        // Unreleased: an XBX A01 that sent nothing with its heartbeat going is woken afresh on the next try.
+        if (streamed) backoff.reset() else McuHeartbeat.stop()
         val delay = backoff.nextDelayMs()
         val why = if (streamed) FlipSpacesApp.text(R.string.head_stream_stopped) else FlipSpacesApp.text(R.string.head_air_no_reports, name)
         _answer.value = why

@@ -58,6 +58,14 @@ class AirMcuHeartbeatTest {
     }
 
     @Test
+    fun theHeartbeatOutlivesAFailedWriteButNotTheGlasses() {
+        assertNull(AirMcuHeartbeat.endAfterFailure(attached = true, failedInARow = 1))
+        assertNull(AirMcuHeartbeat.endAfterFailure(attached = true, failedInARow = AirMcuHeartbeat.FAILED_MAX - 1))
+        assertEquals("the glasses did not take 5 heartbeats in a row", AirMcuHeartbeat.endAfterFailure(attached = true, failedInARow = 5))
+        assertEquals("the glasses were unplugged", AirMcuHeartbeat.endAfterFailure(attached = false, failedInARow = 1))
+    }
+
+    @Test
     fun theFirmwareAnswerIsReadAndAnyMcuPacketCountsAsAnAnswer() {
         val answer = hex(
             "fd af c3 b2 e8 26 00 00 00 00 00 d4 fe b8 0a 26 00 00 00 00 00 00 00 31 39 2e 31 2e 30 31 2e 31 " +
