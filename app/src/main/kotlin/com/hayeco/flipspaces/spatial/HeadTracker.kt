@@ -961,8 +961,13 @@ object HeadTracker {
         }
     }
 
-    /** 1.1.12: the Air glasses USB access was asked for (their device name), so Android's prompt shows once a plug-in. */
-    private var askedUsbFor: String? = null
+    /**
+     * 1.1.12: the Air glasses USB access was asked for (their device name), so Android's prompt shows once a plug-in.
+     * Unreleased (XBX A01+ on a Beam Pro): forgotten when XREAL glasses leave USB. Android gives a replugged pair the same
+     * device name (/dev/bus/usb/002/002 both times), so 1.6.97 never asked again after a plug-in, although its status said
+     * to replug to see the prompt again; on a Beam Pro the system holds the glasses, so no plug-in prompt comes either.
+     */
+    @Volatile private var askedUsbFor: String? = null
 
     // ---- 1.2.10 (Discussion #24, second report): the experimental VITURE reader's USB life ----
 
@@ -1039,6 +1044,7 @@ object HeadTracker {
             val device = androidx.core.content.IntentCompat.getParcelableExtra(intent, android.hardware.usb.UsbManager.EXTRA_DEVICE, android.hardware.usb.UsbDevice::class.java) ?: return
             // 1.4.7: XREAL glasses leaving USB are a real unplug, so the next plug-in asks for 3D again (GlassesDisplayControl).
             if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED && com.hayeco.flipspaces.core.hands.GlassesUsb.isXreal(device.vendorId)) {
+                askedUsbFor = null
                 GlassesDisplayControl.usbUnplugged(device.productName ?: "XREAL glasses")
                 return
             }
